@@ -15,11 +15,6 @@ jobs:
 
       - uses: astral-sh/setup-uv@v7
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.13.11"
-
       - name: Sync environment
         run: uv sync --locked --extra evaluation
 

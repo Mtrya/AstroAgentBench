@@ -41,9 +41,6 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13.11"
       - run: uv sync --locked --extra evaluation
       - name: Stage immutable Git source
         run: uv run --locked python scripts/upload_benchmark_datasets.py --revision "$SOURCE_REVISION" --version "$RELEASE_VERSION" --image "$RUNTIME_IMAGE" --output .runtime/hf-release
