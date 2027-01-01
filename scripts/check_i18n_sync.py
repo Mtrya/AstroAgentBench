@@ -51,8 +51,6 @@ EXCLUDED_PREFIXES = (
     Path("tests") / "fixtures",
     Path("docs") / "internal",
     Path("docs") / "i18n",
-    # Vendored third-party trees: the bundled brahe skill ships several hundred
-    # upstream documents that are not ours to translate.
     Path(".agents"),
     Path(".claude"),
     Path("vendor"),
@@ -63,11 +61,6 @@ EXCLUDED_FILES = (
     Path("AGENTS.md"),
     Path("CLAUDE.md"),
     Path("CONTRIBUTING.md"),
-    # Agent-facing skill source, not reader documentation: generate_brahe_skill.py
-    # consumes it to build the vendored .agents/skills/brahe/ tree.
-    Path("scripts") / "BRAHE_SKILL.md",
-    # Body of the pull request that brahe-skill-sync.yml opens automatically.
-    Path(".github") / "PULL_REQUEST_TEMPLATE" / "brahe_skill_sync.md",
 )
 
 
