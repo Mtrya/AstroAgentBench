@@ -21,8 +21,7 @@ document. Documents that are deliberately never translated are listed in
   benchmark scores and breaks reproducibility against published results.
 - `benchmarks/<name>/dataset/*.md` (other than its `README.md`) holds vendored
   upstream papers, which are third-party copyrighted text.
-- `tests/fixtures/`, `docs/internal/`, `.agents/`, `.claude/`, `vendor/`,
-  `CONTRIBUTING.md`, `scripts/BRAHE_SKILL.md`, and the generated brahe PR template.
+- `tests/fixtures/`, `docs/internal/`, `.agents/`, `.claude/`, `vendor/`, and `CONTRIBUTING.md`.
 
 Never translate an excluded document. If one seems to need it, raise it instead.
 
