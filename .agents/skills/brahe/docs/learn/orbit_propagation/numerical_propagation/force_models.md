@@ -286,7 +286,7 @@ drag_config = bh.DragConfiguration(
 ```
 
 
-**NRLMSISE-00**: High-fidelity empirical model using space weather data. Valid from ground to thermosphere (~1000 km). More computationally intensive.
+**NRLMSISE-00**: High-fidelity empirical model using space weather data. Valid from ground to thermosphere (~1000 km). More computationally intensive. Select it with `AtmosphericModel.nrlmsise00()`, which accepts an optional `NRLMSISE00Config` to change the model switches and the Ap input mode (see [Atmospheric Drag](../../orbital_dynamics/drag.md)).
 
 
 ```python
@@ -304,7 +304,7 @@ bh.initialize_sw()
 
 # Create drag configuration with NRLMSISE-00
 drag_config = bh.DragConfiguration(
-    model=bh.AtmosphericModel.NRLMSISE00,
+    model=bh.AtmosphericModel.nrlmsise00(),
     area=bh.ParameterSource.parameter_index(1),  # drag_area from params[1]
     cd=bh.ParameterSource.parameter_index(2),  # Cd from params[2]
 )
@@ -507,7 +507,7 @@ force_config = bh.ForceModelConfig.for_body(
     bh.CentralBody.EMB,
     bh.GravityConfiguration.zero(),
     drag=bh.DragConfiguration(
-        model=bh.AtmosphericModel.NRLMSISE00,
+        model=bh.AtmosphericModel.nrlmsise00(),
         area=bh.ParameterSource.value(10.0),
         cd=bh.ParameterSource.value(2.2),
         # Attribute the drag to Earth: density and relative wind are
@@ -558,6 +558,218 @@ $$
 $$
 
 where $c$ is the speed of light, $\mathbf{e}_r$ is the radial unit vector, and $\mathbf{e}_v$ is the velocity unit vector.
+
+### Precomputed Inputs
+
+`ForceModelConfig.precompute` takes a `PrecomputeConfig` that tabulates inputs depending only on time, so the dynamics function interpolates them instead of recomputing them at every call. The default value `None` evaluates every input exactly at each call.
+
+The frame-rotation table applies when the central body is Earth and `frame_transform` is `FULL_EARTH_ROTATION`. It stores the bias-precession-nutation matrix (BPN) and the polar-motion matrix every `frame_rotation_step` and interpolates both with `frame_rotation_interpolation`. The Earth rotation angle changes too quickly to interpolate, so it is computed exactly at the epoch of every call. The table holds only the nodes that bracket the epochs the propagation requests, and `propagate_to` and `step_by` extend it in place. Setting `frame_rotation_step` to `None` disables the table.
+
+The ephemeris table applies when `ephemeris_step` is set. Lookups that read SPICE kernels, used by the third-body, tide, solar radiation pressure, and drag models, are tabulated every `ephemeris_step` and interpolated with `ephemeris_interpolation`. The `LowPrecision` analytic Sun and Moon are not tabulated. Setting `ephemeris_step` to `None` disables the table.
+
+Both tables use `InterpolationMethod`, set by `frame_rotation_interpolation` and `ephemeris_interpolation`, and default to linear interpolation. The table below lists the supported methods by their Python names; the Rust variants are `Linear`, `Lagrange { degree }`, `HermiteCubic`, and `HermiteQuintic`.
+
+| Table | `LINEAR` | `lagrange(degree)` | `HERMITE_CUBIC` | `HERMITE_QUINTIC` |
+|---|---|---|---|---|
+| Frame rotation | yes | yes | no | no |
+| Ephemeris | yes | yes | yes | no |
+
+The method sets how many nodes a table holds. Linear interpolation reads the two nodes around each epoch. Lagrange interpolation of degree $d$ reads $d + 1$ nodes, so the table holds $\lfloor d/2 \rfloor$ more nodes on each side of the requested span; the degree must be between 1 and 15, and with an even degree the interpolant can jump midway between nodes. Cubic Hermite interpolation of the ephemeris table stores each value's time derivative next to it, doubling the size of each node. `ForceModelConfig.validate()`, which the propagator constructor calls, raises an error for a method a table does not support.
+
+The example below propagates a LEO orbit for one day with and without both tables. With a fixed-step integrator both runs take identical steps, so the position difference isolates the interpolation error.
+
+
+```python
+import numpy as np
+
+import brahe as bh
+
+bh.initialize_eop()
+
+epoch = bh.Epoch.from_datetime(2024, 1, 1, 12, 0, 0.0, 0.0, bh.TimeSystem.UTC)
+oe = np.array([bh.R_EARTH + 500e3, 0.001, 97.8, 15.0, 30.0, 45.0])
+state = bh.state_koe_to_eci(oe, bh.AngleFormat.DEGREES)
+
+# Fixed-step RK4 gives both propagations an identical step sequence
+prop_config = bh.NumericalPropagationConfig(
+    bh.IntegrationMethod.RK4,
+    bh.IntegratorConfig.fixed_step(30.0),
+    bh.VariationalConfig(),
+)
+
+gravity = bh.GravityConfiguration(
+    degree=20, order=20, model_type=bh.GravityModelType.EGM2008_120
+)
+third_body = [bh.ThirdBody.SUN, bh.ThirdBody.MOON]
+
+# Exact rotation and DE440s ephemeris queries at every dynamics call (the default)
+exact_config = bh.ForceModelConfig(gravity=gravity, third_body=third_body)
+
+# Tabulate bias-precession-nutation and polar motion every 600 s and the
+# Sun and Moon positions every 60 s
+precomputed_config = bh.ForceModelConfig(
+    gravity=gravity,
+    third_body=third_body,
+    precompute=bh.PrecomputeConfig(
+        frame_rotation_step=600.0, ephemeris_step=60.0, cache_space_weather=False
+    ),
+)
+
+exact = bh.NumericalOrbitPropagator(epoch, state, prop_config, exact_config, None)
+precomputed = bh.NumericalOrbitPropagator(
+    epoch, state, prop_config, precomputed_config, None
+)
+
+exact.propagate_to(epoch + 86400.0)
+precomputed.propagate_to(epoch + 86400.0)
+
+difference = np.linalg.norm(exact.current_state()[:3] - precomputed.current_state()[:3])
+print(f"Position difference after one day: {difference:.2e} m")
+
+assert difference < 1e-3
+
+# Interpolate the rotation table with degree-3 Lagrange polynomials and the
+# ephemeris table with cubic Hermite polynomials
+higher_order_config = bh.ForceModelConfig(
+    gravity=gravity,
+    third_body=third_body,
+    precompute=bh.PrecomputeConfig(
+        frame_rotation_step=600.0,
+        ephemeris_step=60.0,
+        cache_space_weather=False,
+        frame_rotation_interpolation=bh.InterpolationMethod.lagrange(3),
+        ephemeris_interpolation=bh.InterpolationMethod.HERMITE_CUBIC,
+    ),
+)
+higher_order = bh.NumericalOrbitPropagator(
+    epoch, state, prop_config, higher_order_config, None
+)
+higher_order.propagate_to(epoch + 86400.0)
+
+difference = np.linalg.norm(
+    exact.current_state()[:3] - higher_order.current_state()[:3]
+)
+print(f"Position difference with higher-order interpolation: {difference:.2e} m")
+
+assert difference < 1e-3
+
+# par_propagate_to builds one set of tables for propagators with matching table
+# steps and force-model settings, and shares it across all of them
+constellation = [
+    bh.NumericalOrbitPropagator(epoch, state, prop_config, precomputed_config, None)
+    for _ in range(4)
+]
+bh.par_propagate_to(constellation, epoch + 86400.0)
+
+for prop in constellation:
+    assert prop.current_epoch() == epoch + 86400.0
+print(f"Propagated {len(constellation)} propagators with shared tables")
+```
+
+
+#### Sharing a Table
+
+`PrecomputeConfig.table` takes a `PrecomputeTable` that every propagator built from that configuration reads and extends in place, so propagators propagated one after another compute each node once instead of once per propagator. Results are identical to those without a shared table. Without a `table`, each propagator creates its own table, unless it is propagated with `par_propagate_to`.
+
+The table stores nodes per kind of input: frame-rotation nodes by time step, ephemeris nodes by body query (including the ephemeris source), time step, and derivative flag, and space-weather values by UT1 day. Propagators with different force models can therefore share one table and reuse what their models have in common. A Sun and Moon model propagated after a Sun-only model reads the Sun nodes already in the table and adds only the Moon nodes. Space-weather days are stored from three days before the start of the span to the end day.
+
+The table does not detect changes to the global EOP provider, the global space-weather provider, or the loaded SPICE kernels. `PrecomputeTable.clear()` drops every node and must be called after any of them change. The example below propagates three LEO orbits with a Sun-only model and a Sun and Moon model against one table, compares each with a private-table twin, runs a parallel propagation, and clears the table.
+
+
+```python
+import numpy as np
+
+import brahe as bh
+
+bh.initialize_eop()
+
+epoch = bh.Epoch.from_datetime(2024, 1, 1, 12, 0, 0.0, 0.0, bh.TimeSystem.UTC)
+target = epoch + 6 * 3600.0
+prop_config = bh.NumericalPropagationConfig(
+    bh.IntegrationMethod.RK4,
+    bh.IntegratorConfig.fixed_step(30.0),
+    bh.VariationalConfig(),
+)
+gravity = bh.GravityConfiguration(
+    degree=20, order=20, model_type=bh.GravityModelType.EGM2008_120
+)
+
+
+def force_model(third_body, precompute):
+    return bh.ForceModelConfig(
+        gravity=gravity, third_body=third_body, precompute=precompute
+    )
+
+
+def propagator(altitude, force_config):
+    oe = np.array([bh.R_EARTH + altitude, 0.001, 97.8, 15.0, 30.0, 45.0])
+    state = bh.state_koe_to_eci(oe, bh.AngleFormat.DEGREES)
+    return bh.NumericalOrbitPropagator(epoch, state, prop_config, force_config, None)
+
+
+def table_config(table=None):
+    return bh.PrecomputeConfig(
+        frame_rotation_step=600.0,
+        ephemeris_step=60.0,
+        cache_space_weather=False,
+        table=table,
+    )
+
+
+def position_difference(a, b):
+    return np.linalg.norm(a.current_state()[:3] - b.current_state()[:3])
+
+
+# Every propagator built from this configuration reads and extends one table
+table = bh.PrecomputeTable()
+shared = table_config(table)
+
+altitudes = [500e3, 550e3, 600e3]
+sun_only = [propagator(h, force_model([bh.ThirdBody.SUN], shared)) for h in altitudes]
+sun_only_private = [
+    propagator(h, force_model([bh.ThirdBody.SUN], table_config())) for h in altitudes
+]
+for shared_prop, private_prop in zip(sun_only, sun_only_private):
+    shared_prop.propagate_to(target)
+    private_prop.propagate_to(target)
+    difference = position_difference(shared_prop, private_prop)
+    print(f"Shared vs private table, Sun only: {difference:.1e} m")
+    assert difference == 0.0
+
+# A Sun and Moon model reuses the Sun nodes already in the table and adds the Moon
+sun_moon_third_body = [bh.ThirdBody.SUN, bh.ThirdBody.MOON]
+sun_moon = propagator(500e3, force_model(sun_moon_third_body, shared))
+sun_moon_private = propagator(500e3, force_model(sun_moon_third_body, table_config()))
+sun_moon.propagate_to(target)
+sun_moon_private.propagate_to(target)
+difference = position_difference(sun_moon, sun_moon_private)
+print(f"Shared vs private table, Sun and Moon: {difference:.1e} m")
+assert difference == 0.0
+
+# par_propagate_to makes members without a shared table adopt one common table
+constellation = [
+    propagator(h, force_model(sun_moon_third_body, table_config())) for h in altitudes
+]
+bh.par_propagate_to(constellation, target)
+for prop in constellation:
+    assert prop.current_epoch() == target
+print(f"Propagated {len(constellation)} propagators with an adopted table")
+
+# After changing EOP data, space-weather data, or loaded kernels, drop every node
+# so the next propagation recomputes them
+table.clear()
+rerun = propagator(500e3, force_model(sun_moon_third_body, shared))
+rerun.propagate_to(target)
+difference = position_difference(rerun, sun_moon_private)
+print(f"After clear(): {difference:.1e} m")
+assert difference == 0.0
+```
+
+
+`PrecomputeConfig` also carries `cache_space_weather`, which applies when drag uses NRLMSISE-00. The UT1 days covering each propagated span, plus three days of history, are read from the global space-weather provider once and shared through the table. Density calls use the stored values instead of going through the shared global provider and its lock, so propagators running in parallel do not contend on that lock.
+
+**Global data during propagation**
+The tables and the cache read the global EOP provider, the loaded SPICE kernels, and the global space-weather provider. Changing that data during a propagation is the caller's responsibility. Nodes are built for the whole requested span plus the nodes interpolation reads around it, so near the end of EOP or SPICE coverage a propagation with the option can return a coverage error that the same propagation without it would not.
 
 ## Parameter Configuration
 

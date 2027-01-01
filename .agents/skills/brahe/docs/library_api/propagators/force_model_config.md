@@ -31,6 +31,10 @@ For conceptual explanations and usage examples, see [Force Models](../../learn/o
 
 ::: brahe.PermanentTideConfig
 
+::: brahe.PrecomputeConfig
+
+::: brahe.PrecomputeTable
+
 ## Enumerations
 
 ::: brahe.AtmosphericModel

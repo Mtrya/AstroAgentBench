@@ -40,7 +40,7 @@ print(f"  Velocity: [{state[3]:.1f}, {state[4]:.1f}, {state[5]:.1f}] m/s")
 ```
 
 
-For details on querying satellite data, see [Ephemeris Data Sources](../ephemeris/index.md).
+For details on querying satellite data, see [Clients](../clients/index.md).
 
 ## Initialization
 
@@ -446,5 +446,5 @@ print(f"NORAD ID from TLE: {prop.norad_id}")
 - [Keplerian Propagation](keplerian_propagation.md) - Analytical two-body propagator
 - [Trajectories](../trajectories/index.md) - Trajectory storage and operations
 - [Two-Line Elements](../orbits/two_line_elements.md) - Working with TLE data
-- [Ephemeris Data Sources](../ephemeris/index.md) - Querying live satellite data from CelesTrak and Space-Track
+- [Clients](../clients/index.md) - Querying live satellite data from CelesTrak and Space-Track
 - [SGPPropagator API Reference](../../library_api/propagators/sgp_propagator.md)

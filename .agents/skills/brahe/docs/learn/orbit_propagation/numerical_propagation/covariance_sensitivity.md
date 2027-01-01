@@ -354,7 +354,7 @@ print("\nExample validated successfully!")
 
 ### Covariance in RTN Frame
 
-The RTN (Radial-Tangential-Normal) frame provides physical insight into how uncertainty evolves relative to the orbit.
+The RTN (Radial-Transverse-Normal) frame provides physical insight into how uncertainty evolves relative to the orbit.
 
 
 ```python
@@ -411,14 +411,14 @@ print(f"  Z: {np.sqrt(pos_cov_gcrf[2, 2]):.1f} m")
 print("\n--- RTN Frame Results ---")
 print("Position std (R, T, N):")
 print(f"  Radial (R):     {np.sqrt(pos_cov_rtn[0, 0]):.1f} m  <- Altitude uncertainty")
-print(f"  Tangential (T): {np.sqrt(pos_cov_rtn[1, 1]):.1f} m  <- Along-track timing")
+print(f"  Transverse (T): {np.sqrt(pos_cov_rtn[1, 1]):.1f} m  <- Along-track timing")
 print(f"  Normal (N):     {np.sqrt(pos_cov_rtn[2, 2]):.1f} m  <- Cross-track offset")
 
 # Physical interpretation
 print("\n--- Physical Interpretation ---")
 print("RTN frame aligns with the orbit:")
 print("  R (Radial): Points from Earth center to satellite")
-print("  T (Tangential): Points along velocity direction")
+print("  T (Transverse): In-plane, perpendicular to R (along-track)")
 print("  N (Normal): Completes right-hand system (cross-track)")
 print()
 print("Key insight: Along-track (T) uncertainty grows fastest because")
@@ -451,10 +451,10 @@ print("\nExample validated successfully!")
 | Component | Physical Meaning | Typical Behavior |
 |-----------|------------------|------------------|
 | Radial (R) | Altitude uncertainty | Bounded oscillation |
-| Tangential (T) | Along-track timing | Unbounded growth |
+| Transverse (T) | Along-track timing | Unbounded growth |
 | Normal (N) | Cross-track offset | Bounded oscillation |
 
-The along-track (tangential) uncertainty grows fastest because velocity uncertainty causes timing errors that accumulate over time. After one orbit, the T/R ratio is typically 20-30x.
+The along-track (transverse) uncertainty grows fastest because velocity uncertainty causes timing errors that accumulate over time. After one orbit, the T/R ratio is typically 20-30x.
 
 ### Covariance Evolution Visualization
 
@@ -677,7 +677,7 @@ prop.propagate_to(epoch + total_time)
 # This avoids numerical issues with covariance interpolation
 times = []  # in orbital periods
 sigma_r = []  # Radial std dev
-sigma_t = []  # Tangential std dev
+sigma_t = []  # Transverse std dev
 sigma_n = []  # Normal std dev
 
 dt = orbital_period / 50  # 50 samples per orbit
@@ -701,7 +701,7 @@ while t <= total_time:
             r_hat = r / np.linalg.norm(r)  # Radial
             h = np.cross(r, v)  # Angular momentum
             n_hat = h / np.linalg.norm(h)  # Normal (cross-track)
-            t_hat = np.cross(n_hat, r_hat)  # Tangential (along-track)
+            t_hat = np.cross(n_hat, r_hat)  # Transverse (along-track)
 
             # Rotation matrix from ECI to RTN (for position)
             R_eci_to_rtn = np.array([r_hat, t_hat, n_hat])
@@ -739,7 +739,7 @@ def create_figure(theme):
             x=times,
             y=sigma_t,
             mode="lines",
-            name="Tangential (T)",
+            name="Transverse (T)",
             line={"color": colors["secondary"], "width": 2},
         )
     )

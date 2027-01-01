@@ -93,6 +93,44 @@ CCSDS files use **km** and **km/s** for position and velocity. Brahe automatical
 **Unit Conversion**
 If you compare brahe output directly to values in a CCSDS file, remember the factor of 1000 for position/velocity and 10$^9$ for GM. Covariance elements scale by 10$^6$ (km$^2$ → m$^2$).
 
+## Standard Compliance
+
+CCSDS 502.0-B-3 makes `CREATION_DATE` and `ORIGINATOR` mandatory in every OEM, OMM, and OPM header, and `OBJECT_NAME` and `OBJECT_ID` mandatory in their metadata. Some publishers omit these keywords or leave them empty; CelesTrak, for example, distributes OMMs with empty `CREATION_DATE` and `ORIGINATOR` values. Because the orbit data remains usable without them, brahe reads such messages and represents each absent value as `None`. Keywords that define the orbit itself, such as `EPOCH`, `REF_FRAME`, `TIME_SYSTEM`, and the element values, remain required and a message without them fails to parse.
+
+`compliance_issues()` lists the absent mandatory keywords, each prefixed by its location in the message (`header.CREATION_DATE`, `metadata.OBJECT_ID`, or `segments[0].metadata.OBJECT_NAME` for an OEM), and `is_compliant()` returns whether that list is empty. Writing is strict: `to_string`, `to_json_string`, and `to_file` raise an error naming the absent keywords unless called with `strict=False`. In Rust the same methods are always strict, and `to_string_noncompliant`, `to_json_string_noncompliant`, and `to_file_noncompliant` write without the check, so a non-compliant message is only written on request:
+
+```python
+import brahe as bh
+from brahe.ccsds import OMM
+
+bh.initialize_eop()
+
+# CelesTrak publishes OMMs with empty CREATION_DATE and ORIGINATOR values
+omm = OMM.from_file("test_assets/ccsds/omm/OMM-celestrak-empty-header.txt")
+
+print(f"Object name:   {omm.object_name}")
+print(f"Creation date: {omm.creation_date}")
+print(f"Originator:    {omm.originator}")
+print(f"Compliant:     {omm.is_compliant()}")
+print(f"Issues:        {omm.compliance_issues()}")
+
+# Writing is strict by default and refuses a non-compliant message
+try:
+    omm.to_string("KVN")
+except bh.BraheError as err:
+    print(f"Strict write:  {err}")
+kvn = omm.to_string("KVN", strict=False)
+print(f"Lenient write: {len(kvn)} characters")
+
+# Filling in the missing keywords makes the message compliant
+omm.creation_date = bh.Epoch.from_datetime(
+    2024, 1, 15, 0, 0, 0.0, 0.0, bh.TimeSystem.UTC
+)
+omm.originator = "CelesTrak"
+print(f"Compliant after update: {omm.is_compliant()}")
+```
+
+
 ---
 
 ## See Also
